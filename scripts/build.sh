@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds ExtMonitorsSwitch.app (arm64, ad-hoc signed) into dist/.
 #   --install  copy the app to ~/Applications
-#   --zip      also create dist/ExtMonitorsSwitch-<version>.zip
+#   --zip      also create dist/ExtMonitorsSwitch-<version>-macos-arm64.zip
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -18,15 +18,16 @@ TARGET=aarch64-apple-darwin
 BIN=ext-monitors-switch
 APP=dist/ExtMonitorsSwitch.app
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-SHORT=${VERSION%.*}
+SHORT=$VERSION
 
 cargo test --quiet
 MACOSX_DEPLOYMENT_TARGET=13.0 cargo build --release --target "$TARGET"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "target/$TARGET/release/$BIN" "$APP/Contents/MacOS/$BIN"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__SHORT_VERSION__/$SHORT/" bundle/Info.plist > "$APP/Contents/Info.plist"
+cp bundle/AppIcon.icns bundle/Assets.car "$APP/Contents/Resources/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 xattr -cr "$APP"
@@ -41,7 +42,7 @@ codesign --verify --strict --verbose=1 "$APP"
 echo "built $APP ($(du -sh "$APP" | cut -f1), binary $(stat -f %z "$APP/Contents/MacOS/$BIN") bytes)"
 
 if [ $ZIP = 1 ]; then
-  ZIPFILE="dist/ExtMonitorsSwitch-$VERSION.zip"
+  ZIPFILE="dist/ExtMonitorsSwitch-$VERSION-macos-arm64.zip"
   rm -f "$ZIPFILE"
   ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIPFILE"
   echo "zip: $ZIPFILE"

@@ -11,6 +11,10 @@
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>ext-monitors-switch</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.alffcpu.ext-monitors-switch</string>
 	<key>CFBundleInfoDictionaryVersion</key>

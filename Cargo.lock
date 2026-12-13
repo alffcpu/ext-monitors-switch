@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "ext-monitors-switch"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "objc2",
  "objc2-app-kit",

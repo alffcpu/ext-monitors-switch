@@ -8,9 +8,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions, NSColor, NSControlSize,
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions, NSColor,
     NSControlStateValueOff, NSControlStateValueOn, NSFont, NSImage, NSLineBreakMode, NSMenu,
-    NSMenuDelegate, NSMenuItem, NSScreen, NSStatusBar, NSStatusItem, NSSwitch, NSTextField,
+    NSMenuDelegate, NSMenuItem, NSScreen, NSStatusBar, NSStatusItem, NSTextField,
     NSVariableStatusItemLength, NSView, NSWorkspace, NSWorkspaceDidWakeNotification,
     NSWorkspaceScreensDidSleepNotification, NSWorkspaceScreensDidWakeNotification,
     NSWorkspaceWillSleepNotification,
@@ -23,6 +23,7 @@ use objc2_foundation::{
 use crate::cg::{self, DisplayId};
 use crate::display::{Error, Model, Monitor, RealSys, Rescue};
 use crate::i18n;
+use crate::switch::{self, Switch};
 
 const ROW_W: f64 = 280.0;
 const ROW_H: f64 = 28.0;
@@ -210,9 +211,9 @@ define_class!(
 
     impl Delegate {
         #[unsafe(method(toggle:))]
-        fn toggle(&self, sender: &NSSwitch) {
-            let id = sender.tag() as DisplayId;
-            let on = sender.state() == NSControlStateValueOn;
+        fn toggle(&self, sender: &Switch) {
+            let id = sender.id();
+            let on = sender.is_on();
             let name = LAST_LIST.with(|l| l.borrow().iter().find(|m| m.id == id).and_then(|m| m.name.clone()));
             match with_model(|m| m.user_set(id, on, name)) {
                 Ok(()) => {
@@ -220,7 +221,7 @@ define_class!(
                     self.refresh_locks(sender);
                 }
                 Err(e) => {
-                    sender.setState(if on { NSControlStateValueOff } else { NSControlStateValueOn });
+                    sender.set_on(!on);
                     self.show_message(sender, Some(error_text(&e)));
                 }
             }
@@ -334,20 +335,12 @@ impl Delegate {
         // NSMenu stretches item views to the menu width; keep the switch at the right edge.
         view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
 
-        let sw = NSSwitch::initWithFrame(NSSwitch::alloc(mtm), rect(0.0, 0.0, 38.0, 22.0));
-        sw.setControlSize(NSControlSize::Small);
-        sw.sizeToFit();
-        let sw_size = sw.frame().size;
-        sw.setFrameOrigin(NSPoint::new(ROW_W - ROW_INSET - sw_size.width, ((ROW_H - sw_size.height) / 2.0).round()));
-        sw.setState(if mon.enabled { NSControlStateValueOn } else { NSControlStateValueOff });
-        sw.setTag(mon.id as isize);
+        let origin = NSPoint::new(ROW_W - ROW_INSET - switch::WIDTH, ((ROW_H - switch::HEIGHT) / 2.0).round());
+        let sw = Switch::new(mtm, origin, mon.id, mon.enabled, &name);
         sw.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinXMargin);
-        sw.setEnabled(cg::can_toggle() && !locked);
-        // SAFETY: target is the long-lived delegate, selector is `toggle:`.
-        unsafe {
-            sw.setTarget(Some(self));
-            sw.setAction(Some(sel!(toggle:)));
-        }
+        sw.set_enabled(cg::can_toggle() && !locked);
+        sw.set_action(self, sel!(toggle:));
+        let sw_size = NSSize::new(switch::WIDTH, switch::HEIGHT);
 
         let label = NSTextField::labelWithString(&NSString::from_str(&name), mtm);
         label.setFont(Some(&NSFont::menuFontOfSize(0.0)));
@@ -410,26 +403,26 @@ impl Delegate {
 
     /// After a switch changed state, re-evaluate which switches must be locked
     /// (the last active display can't be turned off) without rebuilding the open menu.
-    fn refresh_locks(&self, sender: &NSSwitch) {
+    fn refresh_locks(&self, sender: &Switch) {
         let Some(menu) = sender.enclosingMenuItem().and_then(|i| unsafe { i.menu() }) else { return };
-        let mut switches: Vec<Retained<NSSwitch>> = Vec::new();
+        let mut switches: Vec<Retained<Switch>> = Vec::new();
         for item in menu.itemArray().iter() {
             let Some(view) = item.view() else { continue };
             for sub in view.subviews().iter() {
-                if let Ok(sw) = sub.downcast::<NSSwitch>() {
+                if let Ok(sw) = sub.downcast::<Switch>() {
                     switches.push(sw);
                 }
             }
         }
         // The active list may lag right after a change; the switches show what is on.
         let on_ids: Vec<DisplayId> =
-            switches.iter().filter(|s| s.state() == NSControlStateValueOn).map(|s| s.tag() as DisplayId).collect();
+            switches.iter().filter(|s| s.is_on()).map(|s| s.id()).collect();
         let mut any_locked = false;
         for sw in &switches {
-            let id = sw.tag() as DisplayId;
+            let id = sw.id();
             let locked = on_ids.contains(&id) && !with_model(|m| m.can_turn_off(id, &on_ids));
             any_locked |= locked;
-            sw.setEnabled(cg::can_toggle() && !locked);
+            sw.set_enabled(cg::can_toggle() && !locked);
         }
         if let Some(hint) = menu.itemWithTag(HINT_TAG) {
             hint.setHidden(!any_locked);
@@ -437,7 +430,7 @@ impl Delegate {
     }
 
     /// Updates the warning line of the open menu.
-    fn show_message(&self, sender: &NSSwitch, text: Option<String>) {
+    fn show_message(&self, sender: &Switch, text: Option<String>) {
         let Some(menu) = sender.enclosingMenuItem().and_then(|i| unsafe { i.menu() }) else { return };
         let Some(item) = menu.itemWithTag(MESSAGE_TAG) else { return };
         match text {

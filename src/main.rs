@@ -6,6 +6,7 @@ mod cg;
 mod display;
 mod i18n;
 mod state;
+mod switch;
 
 const USAGE: &str = "\
 ext-monitors-switch [option]

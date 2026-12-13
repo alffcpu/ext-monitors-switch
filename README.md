@@ -1,4 +1,5 @@
 # Ext Monitors Switch
+![AI Assisted](https://img.shields.io/badge/AI-assisted-brightgreen)
 
 Menu bar app for macOS that turns external displays off and on.
 
